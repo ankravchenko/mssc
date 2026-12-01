@@ -73,6 +73,31 @@ res_bw = calculate_mssc(gray, method="fourier_transform")
 res_forced_gray = calculate_mssc("test.jpg", method="block_averaging", mode="grayscale")
 ```
 
+## Infant Vision Developmental Trajectory
+
+Enable `infant_vision=True` with `infant_age_weeks` to model infant visual development:
+
+1. **Spatial acuity cutoff**: Excludes spatial frequencies above the infant's grating acuity (in cycles per degree) from the summed total complexity, using either `"behavioral"` (Mayer et al. 1995 / Teller Acuity Cards) or `"vep"` (Norcia & Tyler 1985) norms.
+2. **Color vision maturation**: Attenuates cone-opponent red-green ($L - M$) and blue-yellow ($S - (L + M)$) channels according to age (Teller 1998; Knoblauch et al. 2001; Maule et al. 2023), while keeping luminance active from birth.
+3. **Field of view (FOV)**: Defaults to the TinyExplorer (Cardiff Babylab) portrait 9:16 headcam (`fov_vertical_deg=116.0`, `fov_horizontal_deg=80.0`). Pass custom FOV values (or set one to `None` to infer it from the image aspect ratio).
+
+```python
+from mssc import calculate_mssc
+
+# Portrait 9:16 headcam frame (keep native aspect ratio with size=None)
+res_4wk = calculate_mssc(
+    "frame.jpg",
+    method="fourier_transform",
+    size=None,
+    infant_vision=True,
+    infant_age_weeks=4.0,
+    fov_vertical_deg=116.0,
+    fov_horizontal_deg=80.0,
+    acuity_model="behavioral",
+)
+print(res_4wk.complexity, res_4wk.details["infant_vision"])
+```
+
 ## Running Tests
 
 ```bash

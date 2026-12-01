@@ -13,6 +13,15 @@ from .coarse_graining import (
     mssc_nearest_neighbor_lifting,
     resolve_method_name,
 )
+from .infant_vision import (
+    TINY_EXPLORER_FOV_HORIZONTAL_DEG,
+    TINY_EXPLORER_FOV_VERTICAL_DEG,
+    acuity_to_gaussian_sigma_deg,
+    apply_infant_color_vision,
+    infant_acuity_cpd,
+    infant_color_gains,
+    resolve_fov_degrees,
+)
 from .io import load_image, rgb_to_grayscale
 from .orientation import (
     haar_channel_energy,
@@ -37,8 +46,15 @@ __all__ = [
     "COARSE_GRAINING_METHODS",
     "ChannelMSSCResult",
     "MSSCResult",
+    "TINY_EXPLORER_FOV_HORIZONTAL_DEG",
+    "TINY_EXPLORER_FOV_VERTICAL_DEG",
+    "acuity_to_gaussian_sigma_deg",
+    "apply_infant_color_vision",
     "block_coarse_grain",
     "calculate_mssc",
+    "infant_acuity_cpd",
+    "infant_color_gains",
+    "resolve_fov_degrees",
     "haar_channel_energy",
     "haar_channel_energy_map",
     "haar_channel_energy_profile",

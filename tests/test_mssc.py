@@ -6,7 +6,17 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from mssc import COARSE_GRAINING_METHODS, MSSCResult, calculate_mssc
+from mssc import (
+    COARSE_GRAINING_METHODS,
+    MSSCResult,
+    TINY_EXPLORER_FOV_HORIZONTAL_DEG,
+    TINY_EXPLORER_FOV_VERTICAL_DEG,
+    apply_infant_color_vision,
+    calculate_mssc,
+    infant_acuity_cpd,
+    infant_color_gains,
+    resolve_fov_degrees,
+)
 
 TEST_IMAGE = Path(__file__).resolve().parent / "fixtures" / "test.jpg"
 
@@ -156,3 +166,97 @@ def test_real_image_file(method: str) -> None:
     assert res_gray.is_color is False
     assert res_gray.num_channels == 1
     assert np.isfinite(res_gray.complexity)
+
+
+def test_infant_acuity_and_color_curves() -> None:
+    ages = [0.0, 4.0, 8.0, 13.0, 26.0, 52.0]
+    beh = [infant_acuity_cpd(w, "behavioral") for w in ages]
+    vep = [infant_acuity_cpd(w, "vep") for w in ages]
+
+    assert all(b1 < b2 for b1, b2 in zip(beh, beh[1:]))
+    assert all(v1 < v2 for v1, v2 in zip(vep, vep[1:]))
+    assert all(v >= b for v, b in zip(vep, beh))
+
+    # Red-green matures before blue-yellow
+    rg_8, by_8 = infant_color_gains(8.0)
+    assert rg_8 > by_8 > 0.0
+    assert infant_color_gains(0.0) == (0.0, 0.0)
+    assert infant_color_gains(52.0) == (1.0, 1.0)
+
+    # Color vision transform: achromatic at birth, identity at 52+ weeks
+    rgb = _make_rgb_pattern(32)
+    newborn_rgb, _ = apply_infant_color_vision(rgb, age_weeks=0.0)
+    assert np.allclose(newborn_rgb[..., 0], newborn_rgb[..., 1], atol=1e-12)
+    assert np.allclose(newborn_rgb[..., 1], newborn_rgb[..., 2], atol=1e-12)
+
+    adult_rgb, _ = apply_infant_color_vision(rgb, age_weeks=52.0)
+    assert np.allclose(adult_rgb, rgb, atol=1e-12)
+
+
+def test_resolve_fov_defaults_and_aspect_ratio() -> None:
+    assert resolve_fov_degrees((160, 90)) == (
+        TINY_EXPLORER_FOV_VERTICAL_DEG,
+        TINY_EXPLORER_FOV_HORIZONTAL_DEG,
+    )
+    fov_v, fov_h = resolve_fov_degrees((160, 90), fov_vertical_deg=None, fov_horizontal_deg=90.0)
+    assert np.isclose(fov_h, 90.0)
+    assert np.isclose(fov_v, 160.0)
+
+
+def test_infant_vision_requires_age() -> None:
+    img = _make_grayscale_pattern(64)
+    with pytest.raises(ValueError, match="infant_age_weeks"):
+        calculate_mssc(img, method="fourier_transform", infant_vision=True)
+
+
+@pytest.mark.parametrize("method", ["fourier_transform", "gaussian_blur"])
+def test_infant_vision_trajectory_increases_with_age(method: str) -> None:
+    # Portrait 9:16 synthetic image matching TinyExplorer geometry
+    rng = np.random.default_rng(7)
+    img = rng.random((160, 90, 3))
+
+    res_newborn = calculate_mssc(
+        img,
+        method=method,
+        size=None,
+        infant_vision=True,
+        infant_age_weeks=1.0,
+        acuity_model="behavioral",
+    )
+    res_3mo = calculate_mssc(
+        img,
+        method=method,
+        size=None,
+        infant_vision=True,
+        infant_age_weeks=13.0,
+        acuity_model="behavioral",
+    )
+    res_12mo = calculate_mssc(
+        img,
+        method=method,
+        size=None,
+        infant_vision=True,
+        infant_age_weeks=52.0,
+        acuity_model="behavioral",
+    )
+
+    assert res_newborn.details["infant_vision"]["fov_vertical_deg"] == 116.0
+    assert res_newborn.details["infant_vision"]["fov_horizontal_deg"] == 80.0
+    assert res_newborn.complexity <= res_3mo.complexity <= res_12mo.complexity
+    assert res_newborn.complexity < res_12mo.complexity
+
+
+@pytest.mark.parametrize("method", COARSE_GRAINING_METHODS)
+def test_infant_vision_all_methods(method: str) -> None:
+    rgb = _make_rgb_pattern(64)
+    res = calculate_mssc(
+        rgb,
+        method=method,
+        infant_vision=True,
+        infant_age_weeks=12.0,
+        acuity_model="vep",
+    )
+    assert np.isfinite(res.complexity)
+    assert res.complexity >= 0.0
+    assert "infant_vision" in res.details
+    assert res.details["infant_vision"]["acuity_model"] == "vep"

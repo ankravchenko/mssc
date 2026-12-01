@@ -17,6 +17,14 @@ from .coarse_graining import (
     mssc_nearest_neighbor_lifting,
     resolve_method_name,
 )
+from .infant_vision import (
+    TINY_EXPLORER_FOV_HORIZONTAL_DEG,
+    TINY_EXPLORER_FOV_VERTICAL_DEG,
+    AcuityModel,
+    apply_infant_color_vision,
+    infant_acuity_cpd,
+    resolve_fov_degrees,
+)
 from .io import ImageInput, load_image
 
 _METHOD_DISPATCH: dict[str, Callable[..., ChannelMSSCResult]] = {
@@ -102,6 +110,11 @@ def calculate_mssc(
     size: int | Literal["auto"] | None = "auto",
     value_range: Literal["0_1", "minus1_1"] | None = None,
     skip_first: bool = False,
+    infant_vision: bool = False,
+    infant_age_weeks: float | None = None,
+    fov_vertical_deg: float | None = TINY_EXPLORER_FOV_VERTICAL_DEG,
+    fov_horizontal_deg: float | None = TINY_EXPLORER_FOV_HORIZONTAL_DEG,
+    acuity_model: AcuityModel = "behavioral",
     **method_kwargs: Any,
 ) -> MSSCResult:
     """Calculate Multi-Scale Structural Complexity (MSSC) for a grayscale or color image.
@@ -146,6 +159,25 @@ def calculate_mssc(
     skip_first:
         If True, omit the finest scale ``k = 0`` from the summed total
         ``complexity`` (it remains present in ``partial_complexities``).
+    infant_vision:
+        If True, apply the infant developmental trajectory: attenuate chromatic
+        cone-opponent channels (red-green ``L-M`` and blue-yellow ``S-(L+M)``)
+        and exclude spatial frequencies above the infant's grating acuity from
+        the summed total complexity.
+    infant_age_weeks:
+        Infant age in weeks (required when ``infant_vision=True``).
+    fov_vertical_deg:
+        Vertical field of view of the image/camera in degrees. Defaults to
+        ``116.0`` (TinyExplorer portrait 9:16 headcam). If ``None``, inferred
+        from ``fov_horizontal_deg`` and the image aspect ratio.
+    fov_horizontal_deg:
+        Horizontal field of view of the image/camera in degrees. Defaults to
+        ``80.0`` (TinyExplorer portrait 9:16 headcam). If ``None``, inferred
+        from ``fov_vertical_deg`` and the image aspect ratio.
+    acuity_model:
+        Normative infant grating acuity curve: ``"behavioral"`` (default,
+        Mayer et al. 1995 / Teller Acuity Cards) or ``"vep"`` (Norcia & Tyler
+        1985 / Sweep VEP).
     **method_kwargs:
         Additional keyword arguments forwarded to the selected coarse-graining
         function (for example ``n_steps``, ``block_size``, ``sigmas``,
@@ -178,10 +210,36 @@ def calculate_mssc(
         require_power_of_two=require_pow2,
     )
 
+    infant_summary: dict[str, Any] | None = None
+    if infant_vision:
+        if infant_age_weeks is None:
+            raise ValueError("infant_age_weeks must be provided when infant_vision=True")
+        acuity = infant_acuity_cpd(infant_age_weeks, acuity_model=acuity_model)
+        fov_v, fov_h = resolve_fov_degrees(
+            (arr.shape[0], arr.shape[1]),
+            fov_vertical_deg=fov_vertical_deg,
+            fov_horizontal_deg=fov_horizontal_deg,
+        )
+        arr, color_info = apply_infant_color_vision(arr, infant_age_weeks)
+        kwargs["infant_acuity_cpd"] = acuity
+        kwargs["fov_deg"] = (fov_v, fov_h)
+        infant_summary = {
+            "age_weeks": float(infant_age_weeks),
+            "acuity_model": acuity_model,
+            "acuity_cpd": acuity,
+            "fov_vertical_deg": fov_v,
+            "fov_horizontal_deg": fov_h,
+            "rg_gain": color_info["rg_gain"],
+            "by_gain": color_info["by_gain"],
+        }
+
     runner = _METHOD_DISPATCH[canonical_method]
 
     if arr.ndim == 2:
         res = runner(arr, skip_first=skip_first, **kwargs)
+        details = dict(res.details)
+        if infant_summary is not None:
+            details["infant_vision"] = infant_summary
         return MSSCResult(
             complexity=float(res.complexity),
             partial_complexities=res.partial_complexities,
@@ -190,7 +248,7 @@ def calculate_mssc(
             num_channels=1,
             channel_complexities=(float(res.complexity),),
             channel_partial_complexities=(res.partial_complexities,),
-            details=dict(res.details),
+            details=details,
         )
 
     num_channels = arr.shape[-1]
@@ -204,6 +262,9 @@ def calculate_mssc(
         [r.partial_complexities for r in channel_results],
         axis=0,
     )
+    details = _aggregate_details(channel_results)
+    if infant_summary is not None:
+        details["infant_vision"] = infant_summary
 
     return MSSCResult(
         complexity=mean_complexity,
@@ -213,7 +274,7 @@ def calculate_mssc(
         num_channels=num_channels,
         channel_complexities=tuple(float(r.complexity) for r in channel_results),
         channel_partial_complexities=tuple(r.partial_complexities for r in channel_results),
-        details=_aggregate_details(channel_results),
+        details=details,
     )
 
 
