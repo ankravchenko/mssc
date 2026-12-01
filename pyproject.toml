@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "mssc"
+version = "0.1.0"
+description = "Multi-Scale Structural Complexity (MSSC) for grayscale and color images with multiple coarse-graining methods"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {text = "BSD-3-Clause"}
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "Pillow>=9.5",
+]
+
+[project.optional-dependencies]
+plot = [
+    "matplotlib>=3.7",
+]
+dev = [
+    "pytest>=7.4",
+    "build>=1.0",
+]
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
